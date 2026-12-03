@@ -10,7 +10,11 @@
 class TransitNetwork
 {
 public:
-    TransitNetwork();
+    static TransitNetwork &getInstance()
+    {
+        static TransitNetwork instance;
+        return instance;
+    }
 
     TransitNetwork(const TransitNetwork &) = delete;
     TransitNetwork &operator=(const TransitNetwork &) = delete;
@@ -51,6 +55,8 @@ public:
     static std::pair<double, double> gps_to_metres(double latitude, double longitude);
 
 private:
+    TransitNetwork();
+
     std::vector<station> stations_list_;
     std::unordered_map<std::string, std::vector<int>> station_names_to_int_;
 
@@ -65,4 +71,6 @@ private:
     void load_calendar();
     void load_trips();
     void load_stop_times();
+
+    void sort_edges(std::vector<station> &stations_list);
 };

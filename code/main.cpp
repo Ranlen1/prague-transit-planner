@@ -2,6 +2,6 @@
 
 int main()
 {
-    TransitNetwork network;
+    TransitNetwork& network = TransitNetwork::getInstance();
     return 0;
 }

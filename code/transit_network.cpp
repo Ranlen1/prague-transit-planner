@@ -4,6 +4,7 @@
 #include <fstream>
 #include <chrono>
 #include <stdexcept>
+#include <algorithm>
 
 namespace
 {
@@ -45,6 +46,8 @@ TransitNetwork::TransitNetwork()
     load_calendar();
     load_trips();
     load_stop_times();
+
+    sort_edges(stations_list_);
     
     auto end = std::chrono::steady_clock::now();
     auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
@@ -276,5 +279,16 @@ void TransitNetwork::load_stop_times()
                 current_station.edges.push_back({clock_to_seconds(line_second[2]), clock_to_seconds(line_first[1]), station_id_to_int_[line_first[3]], route_it->second.second, (line_first[7] != "1") ? 1 : 0, (line_second[6] != "1") ? 1 : 0, &trip_it->first, (line_second[5].empty()) ? &std::get<2>(trip_it->second) : &*stop_signs_list_.insert(line_second[5]).first, &route_it->second.first, &calendar_it->second});
             }
         }
+    }
+}
+
+void TransitNetwork::sort_edges(std::vector<station> &stations_list)
+{
+    for(station &current_station : stations_list_)
+    {
+        std::sort(current_station.edges.begin(), current_station.edges.end(), [](const edge &a, const edge &b)
+            {
+                    return a.leave_time < b.leave_time;
+            });
     }
 }

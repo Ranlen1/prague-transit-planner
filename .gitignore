@@ -3,5 +3,7 @@ data/calendar.txt
 data/routes.txt
 data/stops.txt
 data/stop_times.txt
-data/transfers.txt
 data/trips.txt
+data/prague_walk.txt
+
+ideas.txt
