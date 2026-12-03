@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include <utility>
 #include <tuple>
+#include <map>
 
 class TransitNetwork
 {
@@ -44,7 +45,7 @@ public:
         double stop_latitude;
         double stop_longitude;
 
-        std::vector<edge> edges;
+        std::vector<std::vector<edge>> edges;
     };
 
     const std::vector<station> &stations() const { return stations_list_; };
@@ -60,7 +61,7 @@ private:
     std::vector<station> stations_list_;
     std::unordered_map<std::string, std::vector<int>> station_names_to_int_;
 
-    std::unordered_map<std::string, int> station_id_to_int_;
+    std::unordered_map<std::string, int> station_id_to_int_; //i might be able to move this from classto constructor to save some memory but i am not entirely sure i will not use this in the future, so i will leave it here for now
     std::unordered_map<std::string, std::pair<std::string, int>> route_id_; //first string in pair is short name of the route and int is route type 
     std::unordered_map<std::string, std::vector<int>> calendar_id_;
     std::unordered_map<std::string, std::tuple<std::string, std::string, std::string>> trip_connector_; //key of this hashmap is trip id and the tuple inlcudes route id, service id and trip headsign respectively
@@ -70,7 +71,8 @@ private:
     void load_routes();
     void load_calendar();
     void load_trips();
-    void load_stop_times();
+    void load_stop_times(std::map<std::pair<int, int>, std::vector<edge>> &temporary_edges);
 
-    void sort_edges(std::vector<station> &stations_list);
+    void move_temporary_edges(std::map<std::pair<int, int>, std::vector<edge>> &temporary_edges);
+    void sort_edges();
 };

@@ -1,8 +1,6 @@
 #include "transit_network.h"
 
-#include <iostream>
 #include <fstream>
-#include <chrono>
 #include <stdexcept>
 #include <algorithm>
 
@@ -39,19 +37,16 @@ namespace
 
 TransitNetwork::TransitNetwork()
 {
-    auto start = std::chrono::steady_clock::now();
+    std::map<std::pair<int, int>, std::vector<edge>> temporary_edges_;
 
     load_stops();
     load_routes();
     load_calendar();
     load_trips();
-    load_stop_times();
+    load_stop_times(temporary_edges_);
 
-    sort_edges(stations_list_);
-    
-    auto end = std::chrono::steady_clock::now();
-    auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
-    std::cout << "Cas behu: " << duration_ms.count() << " ms\n";
+    move_temporary_edges(temporary_edges_);
+    sort_edges();
 }
 
 std::string TransitNetwork::route_type(int type)
@@ -230,7 +225,7 @@ void TransitNetwork::load_trips()
     }
 }
 
-void TransitNetwork::load_stop_times()
+void TransitNetwork::load_stop_times(std::map<std::pair<int, int>, std::vector<edge>> &temporary_edges)
 {
     std::ifstream stop_times_file("../data/stop_times.txt");
 
@@ -276,19 +271,30 @@ void TransitNetwork::load_stop_times()
                 if(calendar_it == calendar_id_.end())
                     throw std::runtime_error("Could not find calendar_id: " + std::get<1>(trip_it->second));
 
-                current_station.edges.push_back({clock_to_seconds(line_second[2]), clock_to_seconds(line_first[1]), station_id_to_int_[line_first[3]], route_it->second.second, (line_first[7] != "1") ? 1 : 0, (line_second[6] != "1") ? 1 : 0, &trip_it->first, (line_second[5].empty()) ? &std::get<2>(trip_it->second) : &*stop_signs_list_.insert(line_second[5]).first, &route_it->second.first, &calendar_it->second});
+                temporary_edges[{station_id_to_int_[line_first[3]], station_id_to_int_[line_second[3]]}].push_back({clock_to_seconds(line_second[2]), clock_to_seconds(line_first[1]), station_id_to_int_[line_first[3]], route_it->second.second, (line_first[7] != "1") ? 1 : 0, (line_second[6] != "1") ? 1 : 0, &trip_it->first, (line_second[5].empty()) ? &std::get<2>(trip_it->second) : &*stop_signs_list_.insert(line_second[5]).first, &route_it->second.first, &calendar_it->second});
             }
         }
     }
 }
 
-void TransitNetwork::sort_edges(std::vector<station> &stations_list)
+void TransitNetwork::move_temporary_edges(std::map<std::pair<int, int>, std::vector<edge>> &temporary_edges)
+{
+    for(auto &temporary_edges_hash : temporary_edges)
+    {
+        stations_list_[temporary_edges_hash.first.first].edges.push_back(std::move(temporary_edges_hash.second));
+    }
+}
+
+void TransitNetwork::sort_edges()
 {
     for(station &current_station : stations_list_)
     {
-        std::sort(current_station.edges.begin(), current_station.edges.end(), [](const edge &a, const edge &b)
+        for(std::vector<edge> &edges : current_station.edges)
+        {
+            std::sort(edges.begin(), edges.end(), [](const edge &a, const edge &b)
             {
                     return a.leave_time < b.leave_time;
             });
+        }
     }
 }
