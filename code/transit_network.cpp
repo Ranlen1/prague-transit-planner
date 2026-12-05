@@ -6,7 +6,7 @@
 
 namespace
 {
-    std::vector<std::string> line_processing(const std::string &s)
+    std::vector<std::string> pid_line_processing(const std::string &s)
     {
         std::vector<std::string> return_output;
 
@@ -21,9 +21,7 @@ namespace
             }
 
             if(ch != ',' || double_quotes)
-            {
                 vector_element += ch;
-            }
             else
             {
                 return_output.push_back(vector_element);
@@ -32,6 +30,48 @@ namespace
         }
         return_output.push_back(vector_element);
         return return_output;
+    }
+
+    std::vector<std::string> walk_line_processing(const std::string &s)
+    {
+        std::vector<std::string> return_output;
+        std::string str;
+
+        for(char ch: s)
+        {
+            if(ch != ' ')
+                str += ch;
+            else
+            {
+                return_output.push_back(str);
+                str.clear();
+            }
+        }
+
+        return_output.push_back(str);
+        return return_output;
+    }
+
+    void move_temporary_edges(std::map<std::pair<int, int>, std::vector<TransitNetwork::edge>> &temporary_edges, std::vector<TransitNetwork::station> &stations_list)
+    {
+        for(auto &temporary_edges_hash : temporary_edges)
+        {
+            stations_list[temporary_edges_hash.first.first].edges.push_back(std::move(temporary_edges_hash.second));
+        }
+    }
+
+    void sort_edges(std::vector<TransitNetwork::station> &stations_list)
+    {
+        for(TransitNetwork::station &current_station : stations_list)
+        {
+            for(std::vector<TransitNetwork::edge> &edges : current_station.edges)
+            {
+                std::sort(edges.begin(), edges.end(), [](const TransitNetwork::edge &a, const TransitNetwork::edge &b)
+                {
+                        return a.leave_time < b.leave_time;
+                });
+            }
+        }
     }
 }
 
@@ -45,8 +85,8 @@ TransitNetwork::TransitNetwork()
     load_trips();
     load_stop_times(temporary_edges_);
 
-    move_temporary_edges(temporary_edges_);
-    sort_edges();
+    move_temporary_edges(temporary_edges_, stations_list_);
+    sort_edges(stations_list_);
 }
 
 std::string TransitNetwork::route_type(int type)
@@ -110,11 +150,9 @@ void TransitNetwork::load_stops()
     while(std::getline(stops_file, line))
     {
         if(!line.empty() && line.back() == '\r')
-        {
             line.pop_back();
-        }
 
-        stops_vector = line_processing(line);
+        stops_vector = pid_line_processing(line);
 
         double stop_latitude = std::stod(stops_vector[2]);
         double stop_longitude = std::stod(stops_vector[3]);
@@ -137,14 +175,14 @@ void TransitNetwork::load_stops()
 
         if(is_in_prague && location_type == 0)
         {
-            stations_list_.push_back({stops_vector[0], stops_vector[1], stops_vector[10], stop_latitude, stop_longitude});
+            std::pair<double, double> latitude_and_longitude = gps_to_metres(stop_latitude, stop_longitude);
+            stations_list_.push_back({stops_vector[0], stops_vector[1], stops_vector[10], latitude_and_longitude.first, latitude_and_longitude.second});
 
             station_id_to_int_[stops_vector[0]] = number_of_stations;
             station_names_to_int_[stops_vector[1]].push_back(number_of_stations);
             number_of_stations ++;
         }
     }
-
 }
 
 void TransitNetwork::load_routes()
@@ -162,11 +200,9 @@ void TransitNetwork::load_routes()
     while(std::getline(routes_file, line))
     {
         if(!line.empty() && line.back() == '\r')
-        {
             line.pop_back();
-        }
 
-        route_line = line_processing(line); 
+        route_line = pid_line_processing(line); 
         route_id_[route_line[0]] = {route_line[2], std::stoi(route_line[4])};
     }
 
@@ -188,11 +224,9 @@ void TransitNetwork::load_calendar()
     while(std::getline(calendar_file, line))
     {
         if(!line.empty() && line.back() == '\r')
-        {
             line.pop_back();
-        }
 
-        calendar_line = line_processing(line);
+        calendar_line = pid_line_processing(line);
         for(int i = 0; i < 7; i++)
         {
             days[i] = std::stoi(calendar_line[i+1]);
@@ -216,11 +250,9 @@ void TransitNetwork::load_trips()
     while(std::getline(trips_file, line))
     {
         if(!line.empty() && line.back() == '\r')
-        {
             line.pop_back();
-        }
 
-        trips_line = line_processing(line);
+        trips_line = pid_line_processing(line);
         trip_connector_[trips_line[2]] = {trips_line[0], trips_line[1], trips_line[3]};
     }
 }
@@ -241,24 +273,20 @@ void TransitNetwork::load_stop_times(std::map<std::pair<int, int>, std::vector<e
 
     if(!line.empty() && line.back() == '\r')
         line.pop_back();
-    line_first = line_processing(line);
+    line_first = pid_line_processing(line);
 
     while(std::getline(stop_times_file, line))
     {
         if(!line.empty() && line.back() == '\r')
-        {
             line.pop_back();
-        }
 
         line_second = std::move(line_first);
-        line_first = line_processing(line);
+        line_first = pid_line_processing(line);
 
         if(line_first[0] == line_second[0])
         {
             if(station_id_to_int_.find(line_first[3]) != station_id_to_int_.end() && station_id_to_int_.find(line_second[3]) != station_id_to_int_.end())
             {
-                station &current_station = stations_list_[station_id_to_int_[line_second[3]]];
-
                 auto trip_it = trip_connector_.find(line_second[0]);
                 if(trip_it == trip_connector_.end())
                     throw std::runtime_error("Could not find trip_id: " + line_second[0]);
@@ -271,30 +299,63 @@ void TransitNetwork::load_stop_times(std::map<std::pair<int, int>, std::vector<e
                 if(calendar_it == calendar_id_.end())
                     throw std::runtime_error("Could not find calendar_id: " + std::get<1>(trip_it->second));
 
-                temporary_edges[{station_id_to_int_[line_first[3]], station_id_to_int_[line_second[3]]}].push_back({clock_to_seconds(line_second[2]), clock_to_seconds(line_first[1]), station_id_to_int_[line_first[3]], route_it->second.second, (line_first[7] != "1") ? 1 : 0, (line_second[6] != "1") ? 1 : 0, &trip_it->first, (line_second[5].empty()) ? &std::get<2>(trip_it->second) : &*stop_signs_list_.insert(line_second[5]).first, &route_it->second.first, &calendar_it->second});
+                temporary_edges[{station_id_to_int_[line_second[3]], station_id_to_int_[line_first[3]]}].push_back({clock_to_seconds(line_second[2]), clock_to_seconds(line_first[1]), station_id_to_int_[line_first[3]], route_it->second.second, (line_first[7] != "1") ? 1 : 0, (line_second[6] != "1") ? 1 : 0, &trip_it->first, (line_second[5].empty()) ? &std::get<2>(trip_it->second) : &*stop_signs_list_.insert(line_second[5]).first, &route_it->second.first, &calendar_it->second});
             }
         }
     }
 }
 
-void TransitNetwork::move_temporary_edges(std::map<std::pair<int, int>, std::vector<edge>> &temporary_edges)
+void TransitNetwork::load_prague_walk()
 {
-    for(auto &temporary_edges_hash : temporary_edges)
-    {
-        stations_list_[temporary_edges_hash.first.first].edges.push_back(std::move(temporary_edges_hash.second));
-    }
-}
+    std::ifstream prague_walk_file("../data/prague_walk.txt");
 
-void TransitNetwork::sort_edges()
-{
-    for(station &current_station : stations_list_)
+    if(!prague_walk_file.is_open())
+        throw std::runtime_error("could not load prague_walk.txt");
+
+    std::string line;
+    const int latitude_grid_size = 223, longitude_grid_size = 287;
+    int number_of_vertices = 0;
+    std::vector<std::string> line_vector;
+    long long vertice_id;
+
+    std::vector<std::tuple<std::pair<double, double>, int, bool>> temporary_vertices;
+    std::vector<std::vector<int>> edges;
+    std::vector<int> edge;
+    std::vector<std::vector<std::vector<int>>> vertices_grid(latitude_grid_size, std::vector<std::vector<int>>(longitude_grid_size));
+    std::unordered_map<int, int> vertices_to_int;
+
+    while(std::getline(prague_walk_file, line))
     {
-        for(std::vector<edge> &edges : current_station.edges)
+        if(!line.empty() && line.back() == '\r')
+            line.pop_back();
+
+        line_vector = walk_line_processing(line);
+
+        if(line_vector[0] == "N")
         {
-            std::sort(edges.begin(), edges.end(), [](const edge &a, const edge &b)
+            vertice_id = std::stoll(line_vector[1]);
+            vertices_to_int[vertice_id] = number_of_vertices;
+
+            std::pair<double, double> latitude_and_longitude = gps_to_metres(std::stod(line_vector[2]), std::stod(line_vector[3])); 
+
+            temporary_vertices.push_back({latitude_and_longitude, 0, false});
+            vertices_grid[latitude_and_longitude.first/150][latitude_and_longitude.second/150].push_back(number_of_vertices);
+
+            number_of_vertices++;
+        }
+        else
+        {
+            int path_length = std::stoi(line_vector[4]);
+            edge.clear();
+            for(int i = 5; i < 5 + path_length; i++)
             {
-                    return a.leave_time < b.leave_time;
-            });
+                int vertice = vertices_to_int[std::stoll(line_vector[i])];
+                
+                if(i == 5 || i == 5 + path_length - 1)
+                    std::get<2>(temporary_vertices[i]) = true;
+                else
+                    std::get<1>(temporary_vertices[i]) ++;
+            }
         }
     }
 }

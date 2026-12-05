@@ -54,6 +54,7 @@ public:
     static std::string route_type(int type);
     static int clock_to_seconds(const std::string &time);
     static std::pair<double, double> gps_to_metres(double latitude, double longitude);
+    //this might be unnecesarry in static, so mby ill remove it later
 
 private:
     TransitNetwork();
@@ -73,6 +74,5 @@ private:
     void load_trips();
     void load_stop_times(std::map<std::pair<int, int>, std::vector<edge>> &temporary_edges);
 
-    void move_temporary_edges(std::map<std::pair<int, int>, std::vector<edge>> &temporary_edges);
-    void sort_edges();
+    void load_prague_walk();
 };
