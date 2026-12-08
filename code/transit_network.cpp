@@ -3,6 +3,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -87,6 +88,8 @@ TransitNetwork::TransitNetwork()
 
     move_temporary_edges(temporary_edges_, stations_list_);
     sort_edges(stations_list_);
+
+    load_prague_walk();
 }
 
 std::string TransitNetwork::route_type(int type)
@@ -127,7 +130,7 @@ int TransitNetwork::clock_to_seconds(const std::string &time)
 std::pair<double, double> TransitNetwork::gps_to_metres(double latitude, double longitude)
 {
     latitude -= 49.90;
-    longitude -= 14.20;
+    longitude -= 14.18;
 
     std::pair<double, double> answer{latitude * 111229.06, longitude * 71695.75};
 
@@ -170,13 +173,16 @@ void TransitNetwork::load_stops()
             }
         }
 
-        if(stop_latitude < 49.90 || stop_latitude > 50.20 || stop_longitude < 14.20 || stop_longitude > 14.80)
+        if(zone_id.empty())
+            is_in_prague = false;
+
+        if(stop_latitude < 49.90 || stop_latitude > 50.20 || stop_longitude < 14.18 || stop_longitude > 14.80)
             is_in_prague = false;
 
         if(is_in_prague && location_type == 0)
         {
             std::pair<double, double> latitude_and_longitude = gps_to_metres(stop_latitude, stop_longitude);
-            stations_list_.push_back({stops_vector[0], stops_vector[1], stops_vector[10], latitude_and_longitude.first, latitude_and_longitude.second});
+            stations_list_.push_back({stops_vector[0], stops_vector[1], stops_vector[10], latitude_and_longitude.first, latitude_and_longitude.second, {}, -1});
 
             station_id_to_int_[stops_vector[0]] = number_of_stations;
             station_names_to_int_[stops_vector[1]].push_back(number_of_stations);
@@ -313,7 +319,7 @@ void TransitNetwork::load_prague_walk()
         throw std::runtime_error("could not load prague_walk.txt");
 
     std::string line;
-    const int latitude_grid_size = 223, longitude_grid_size = 287;
+    const int latitude_grid_size = 223, longitude_grid_size = 297;
     int number_of_vertices = 0;
     std::vector<std::string> line_vector;
     long long vertice_id;
@@ -322,7 +328,7 @@ void TransitNetwork::load_prague_walk()
     std::vector<std::vector<int>> edges;
     std::vector<int> edge;
     std::vector<std::vector<std::vector<int>>> vertices_grid(latitude_grid_size, std::vector<std::vector<int>>(longitude_grid_size));
-    std::unordered_map<int, int> vertices_to_int;
+    std::unordered_map<long long, int> vertices_to_int;
 
     while(std::getline(prague_walk_file, line))
     {
@@ -352,9 +358,133 @@ void TransitNetwork::load_prague_walk()
                 int vertice = vertices_to_int[std::stoll(line_vector[i])];
                 
                 if(i == 5 || i == 5 + path_length - 1)
-                    std::get<2>(temporary_vertices[i]) = true;
+                    std::get<2>(temporary_vertices[vertice]) = true;
                 else
-                    std::get<1>(temporary_vertices[i]) ++;
+                    std::get<1>(temporary_vertices[vertice]) ++;
+
+                edge.push_back(vertice);
+            }
+
+            edges.push_back(edge);
+            edge.clear();
+        }
+    }
+
+    std::vector<int> latitude_offset = {0, 1, -1, 0, 0, 1, -1, 1, -1};
+    std::vector<int> longitude_offset = {0, 0, 0, 1, -1, 1, -1, -1, 1};
+
+    std::unordered_map<int, int> old_id_to_new_id;
+    std::unordered_map<int, int> station_id_to_walk_id;
+    int new_vertice_counter = 0;
+
+    for(int i = 0; i < stations_list_.size(); i++)
+    {
+        station &current_station = stations_list_[i];
+        int latitude_grid_position = current_station.stop_latitude/150;
+        int longitude_grid_position = current_station.stop_longitude/150;
+        std::pair<int, double> best_distance = {-1, 500.0};
+
+        for(int j = 0; j < 9; j++)
+        {
+            if(latitude_grid_position + latitude_offset[j] >= 0 && latitude_grid_position + latitude_offset[j] < latitude_grid_size && longitude_grid_position + longitude_offset[j] >= 0 && longitude_grid_position + longitude_offset[j] < longitude_grid_size)
+            {
+                for(int vertice : vertices_grid[latitude_grid_position + latitude_offset[j]][longitude_grid_position + longitude_offset[j]])
+                {
+                    double latitude_distance = current_station.stop_latitude - std::get<0>(temporary_vertices[vertice]).first;
+                    double longitude_distance = current_station.stop_longitude - std::get<0>(temporary_vertices[vertice]).second;
+                    double distance = std::sqrt(latitude_distance * latitude_distance + longitude_distance * longitude_distance);
+
+                    if(distance < best_distance.second)
+                    {
+                        best_distance.second = distance;
+                        best_distance.first = vertice;
+                    }
+                }
+            }
+        }
+        if(best_distance.first == -1)
+        {
+            throw std::runtime_error("station " + stations_list_[i].stop_name + " has no nearby walking vertices");
+        }
+        if(old_id_to_new_id.find(best_distance.first) == old_id_to_new_id.end())
+        {
+            old_id_to_new_id[best_distance.first] = new_vertice_counter;
+            station_id_to_walk_id[i] = new_vertice_counter+1;
+
+            walking_vertices_.push_back({-1, {{new_vertice_counter+1, best_distance.second}}});
+            walking_vertices_.push_back({i, {{new_vertice_counter, best_distance.second}}});
+
+
+            new_vertice_counter += 2;
+        }
+        else
+        {
+            int new_id = old_id_to_new_id[best_distance.first];
+            station_id_to_walk_id[i] = new_vertice_counter;
+
+            std::get<1>(walking_vertices_[new_id]).push_back({new_vertice_counter, best_distance.second});
+            walking_vertices_.push_back({i, {{new_id, best_distance.second}}});
+
+            new_vertice_counter ++;
+        }
+
+        std::get<2>(temporary_vertices[best_distance.first]) = true;
+    }
+
+    for(std::vector<int> &edge : edges)
+    {
+        double distance = 0;
+        int last_important_vertice = 0;
+        for(int i = 1; i < edge.size(); i++)
+        {
+            double latitude_distance = std::get<0>(temporary_vertices[edge[i]]).first - std::get<0>(temporary_vertices[edge[i-1]]).first;
+            double longitude_distance = std::get<0>(temporary_vertices[edge[i]]).second - std::get<0>(temporary_vertices[edge[i-1]]).second;
+
+            distance += std::sqrt(latitude_distance * latitude_distance + longitude_distance * longitude_distance);
+
+            if(std::get<2>(temporary_vertices[edge[i]]) || std::get<1>(temporary_vertices[edge[i]]) >= 2)
+            {
+                int first_new_id, second_new_id;
+                if(old_id_to_new_id.find(edge[last_important_vertice]) == old_id_to_new_id.end()) 
+                {
+                    old_id_to_new_id[edge[last_important_vertice]] = new_vertice_counter;
+                    walking_vertices_.push_back({-1, {}});
+                    first_new_id = new_vertice_counter;
+                    new_vertice_counter++;
+                }
+                else
+                    first_new_id = old_id_to_new_id[edge[last_important_vertice]];
+
+                if(old_id_to_new_id.find(edge[i]) == old_id_to_new_id.end()) 
+                {
+                    old_id_to_new_id[edge[i]] = new_vertice_counter;
+                    walking_vertices_.push_back({-1, {}});
+                    second_new_id = new_vertice_counter;
+                    new_vertice_counter++;
+                }
+                else
+                    second_new_id = old_id_to_new_id[edge[i]];
+
+                std::get<1>(walking_vertices_[first_new_id]).push_back({second_new_id, distance});
+                std::get<1>(walking_vertices_[second_new_id]).push_back({first_new_id, distance});
+
+                distance = 0;
+                last_important_vertice = i;
+            }
+        }
+    }
+    for(int i = 0; i < stations_list_.size(); i++)
+    {
+        stations_list_[i].walk_vertice_id = station_id_to_walk_id[i];
+        for(int j = i+1; j < stations_list_.size(); j++)
+        {
+            double latitude_distance = stations_list_[i].stop_latitude - stations_list_[j].stop_latitude; 
+            double longitude_distance = stations_list_[i].stop_longitude - stations_list_[j].stop_longitude;
+            double distance_squared = latitude_distance * latitude_distance + longitude_distance *longitude_distance;
+            if(distance_squared * 1.20 < 4900)//if any station is within 70 metres, we will create edge, the 1.2 multiplicator is there because of railings, pedestrian crossings etc.
+            {
+                std::get<1>(walking_vertices_[station_id_to_walk_id[i]]).push_back({station_id_to_walk_id[j], std::sqrt(distance_squared)});
+                std::get<1>(walking_vertices_[station_id_to_walk_id[j]]).push_back({station_id_to_walk_id[i], std::sqrt(distance_squared)});
             }
         }
     }

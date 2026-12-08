@@ -46,10 +46,16 @@ public:
         double stop_longitude;
 
         std::vector<std::vector<edge>> edges;
+
+        int walk_vertice_id;
     };
+
 
     const std::vector<station> &stations() const { return stations_list_; };
     const std::unordered_map<std::string, std::vector<int>> &station_names() const { return station_names_to_int_; }
+    const std::vector<std::tuple<int, std::vector<std::pair<int, double>>>> &walking_vertices() const
+    { return walking_vertices_; };
+
 
     static std::string route_type(int type);
     static int clock_to_seconds(const std::string &time);
@@ -61,6 +67,8 @@ private:
 
     std::vector<station> stations_list_;
     std::unordered_map<std::string, std::vector<int>> station_names_to_int_;
+    std::vector<std::tuple<int, std::vector<std::pair<int, double>>>> walking_vertices_;
+    //the first int in tuple indicates if it is a station_vertice, the vector holds id of the neighbouring vertices and the distance in metres between them
 
     std::unordered_map<std::string, int> station_id_to_int_; //i might be able to move this from classto constructor to save some memory but i am not entirely sure i will not use this in the future, so i will leave it here for now
     std::unordered_map<std::string, std::pair<std::string, int>> route_id_; //first string in pair is short name of the route and int is route type 
